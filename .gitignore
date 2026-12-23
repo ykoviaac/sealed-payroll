@@ -1,0 +1,20 @@
+# Environment secrets (never commit)
+.env
+.env.local
+.env.*.local
+frontend/.env
+frontend/.env.local
+
+# Foundry build & broadcast artifacts
+out/
+cache/
+broadcast/
+
+# Dependencies & frontend build
+node_modules/
+frontend/node_modules/
+frontend/dist/
+
+# OS & editor files
+.DS_Store
+*.log

@@ -1,0 +1,48 @@
+name: SealedPayroll CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  contracts:
+    name: Foundry Build & FHEVM Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install contract dependencies
+        run: |
+          npm install --legacy-peer-deps
+          if [ ! -d lib/forge-std ]; then forge install foundry-rs/forge-std --no-git; fi
+
+      - name: Build & Test Contracts
+        run: |
+          forge build
+          forge test -vv --gas-report
+
+  frontend:
+    name: Frontend Typecheck & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install & Build Frontend
+        working-directory: frontend
+        run: |
+          npm install --legacy-peer-deps
+          npm run build

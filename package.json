@@ -1,0 +1,20 @@
+{
+  "name": "sealed-payroll",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Confidential Payroll & AI-Agent Payout Treasury with encrypted spending policies on BNB Smart Chain Testnet (Zama FHEVM + ERC-7984)",
+  "license": "MIT",
+  "scripts": {
+    "build": "forge build",
+    "test": "forge test -vv",
+    "test:gas": "forge test --gas-report",
+    "frontend:dev": "npm --prefix frontend run dev",
+    "frontend:build": "npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "@fhevm/forge": "0.14.2",
+    "@fhevm/solidity": "0.14.9",
+    "@openzeppelin/confidential-contracts": "0.5.3",
+    "@openzeppelin/contracts": "^5.6.1"
+  }
+}
