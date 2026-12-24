@@ -20,12 +20,15 @@ export const ZAMA_BSC_TESTNET_HOST = {
 
 export const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
 
+/** Live PayrollTreasury on BSC Testnet (chainId 97) */
+export const DEFAULT_BSC_TESTNET_TREASURY_ADDRESS: Address = "0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a";
+
 export function getTreasuryAddress(): Address {
   const envAddr = import.meta.env.VITE_TREASURY_ADDRESS as string | undefined;
   if (envAddr && /^0x[0-9a-fA-F]{40}$/.test(envAddr)) {
     return envAddr as Address;
   }
-  return ZERO_ADDRESS;
+  return DEFAULT_BSC_TESTNET_TREASURY_ADDRESS;
 }
 
 export const USDC_DECIMALS = 6;
