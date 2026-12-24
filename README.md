@@ -7,6 +7,18 @@ Built for the **BNB Privacy Hackathon — Zama Confidential Onchain Finance Trac
 
 ---
 
+## Live Deployment & Verification
+
+- **Live App:** [https://sealed-payroll.netlify.app](https://sealed-payroll.netlify.app)
+- **Contract (`PayrollTreasury`, BSC Testnet `chainId 97`):** [`0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a`](https://testnet.bscscan.com/address/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a)
+- **Deploy Tx:** [`0xa2adb7d119d125396251302c8b7d52a7009ce37e6f896608a5e0c26e8e24f22d`](https://testnet.bscscan.com/tx/0xa2adb7d119d125396251302c8b7d52a7009ce37e6f896608a5e0c26e8e24f22d) (Block `#150356595`, `2,907,725` gas)
+- **Source Verification:** [Sourcify Exact Match (chain 97)](https://repo.sourcify.dev/97/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a) (`creationMatch` + `runtimeMatch`, match ID `63540324`)
+- **Confidential Token (`cUSDCMock`):** `0xbD875FBC6048461f703691793049Da082CeF9e78`
+
+The frontend defaults to this live `PayrollTreasury` address when `VITE_TREASURY_ADDRESS` is unset or invalid.
+
+---
+
 ## Why SealedPayroll?
 
 On transparent blockchains, paying contractors or funding autonomous AI agents exposes every salary, vendor rate, and agent spending budget to competitors, coworkers, and attackers. Worse, naive privacy wrappers still leak caps if over-budget transactions revert.
