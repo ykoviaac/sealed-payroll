@@ -5,6 +5,17 @@ Built for the **BNB Privacy Hackathon — Zama Confidential Onchain Finance Trac
 
 **Source code:** [github.com/ykoviaac/sealed-payroll](https://github.com/ykoviaac/sealed-payroll)
 
+## Live Demo & Submission Links
+
+| Item | Link |
+| --- | --- |
+| **Live Web App** | [https://sealed-payroll.netlify.app](https://sealed-payroll.netlify.app) |
+| **Demo Walkthrough Video (Player)** | [https://sealed-payroll.netlify.app/demo.html](https://sealed-payroll.netlify.app/demo.html) |
+| **Direct Video MP4** | [https://sealed-payroll.netlify.app/demo.mp4](https://sealed-payroll.netlify.app/demo.mp4) |
+| **HackQuest Project Page** | [https://www.hackquest.io/projects/SealedPayroll-CgZuEx](https://www.hackquest.io/projects/SealedPayroll-CgZuEx) |
+| **BSC Testnet `PayrollTreasury`** | [`0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a`](https://testnet.bscscan.com/address/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a) |
+| **Sourcify Exact Match** | [https://repo.sourcify.dev/97/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a](https://repo.sourcify.dev/97/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a) |
+
 ---
 
 ## Live Deployment & Verification
