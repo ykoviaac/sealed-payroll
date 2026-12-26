@@ -4,26 +4,32 @@ import {
   BSCSCAN_TESTNET_URL,
   BSC_TESTNET_CHAIN_ID,
   CUSDC_MOCK_ADDRESS,
+  SOURCIFY_V2_URL,
+  USDC_MOCK_ADDRESS,
   getTreasuryAddress,
 } from "./config/contracts";
 import {
   createInitialSimState,
   simExecutePay,
+  simProveIncomeAbove,
   simRevealAggregate,
   simSetCap,
   simToggleAuditor,
+  simUnshieldSalary,
   type SimState,
 } from "./sim/simulator";
 import { EmployerView } from "./components/EmployerView";
 import { PayeeView } from "./components/PayeeView";
 import { AuditorView } from "./components/AuditorView";
 import { AgentOverCapDemo } from "./components/AgentOverCapDemo";
+import { LiveProofPanel } from "./components/LiveProofPanel";
 
 type Tab = "demo" | "employer" | "payee" | "auditor";
 
 export function App() {
   const [tab, setTab] = useState<Tab>("demo");
-  const [mode, setMode] = useState<"sim" | "live">("sim");
+  // Live BSC Testnet is the default experience; judges can switch to No-Wallet Judge Mode in one click.
+  const [mode, setMode] = useState<"live" | "judge">("live");
   const [sim, setSim] = useState<SimState>(() => createInitialSimState());
 
   const { address, chainId, isConnected } = useAccount();
@@ -32,6 +38,7 @@ export function App() {
   const { switchChain } = useSwitchChain();
 
   const treasuryAddress = getTreasuryAddress();
+  const childMode: "sim" | "live" = mode === "judge" ? "sim" : "live";
 
   function handleSimSetCap(payeeId: string, cap: bigint) {
     setSim((s) => simSetCap(s, payeeId, cap));
@@ -55,6 +62,14 @@ export function App() {
     setSim((s) => simRevealAggregate(s));
   }
 
+  function handleSimProveIncome(payeeId: string, threshold: bigint, verifierLabel: string) {
+    setSim((s) => simProveIncomeAbove(s, payeeId, threshold, verifierLabel));
+  }
+
+  function handleSimUnshield(payeeId: string, amount: bigint) {
+    setSim((s) => simUnshieldSalary(s, payeeId, amount));
+  }
+
   function handleResetSim() {
     setSim(createInitialSimState());
   }
@@ -68,23 +83,23 @@ export function App() {
             <span className="pill">Zama FHEVM &bull; BNB Smart Chain Testnet (97)</span>
           </div>
           <p className="subtitle">
-            Confidential Payroll &amp; AI-Agent Payout Treasury with Encrypted Spending Policies (ERC-7984)
+            Confidential Payroll, AI-Agent Spending Caps, Income-Threshold Proofs &amp; ERC-7984 Unshielding
           </p>
         </div>
 
         <div className="controls">
           <div className="mode-toggle" role="group" aria-label="Execution Mode">
             <button
-              className={mode === "sim" ? "active" : ""}
-              onClick={() => setMode("sim")}
-            >
-              Interactive Local Simulation
-            </button>
-            <button
               className={mode === "live" ? "active" : ""}
               onClick={() => setMode("live")}
             >
-              Live BSC Testnet Wallet
+              Live BSC Testnet (Default)
+            </button>
+            <button
+              className={mode === "judge" ? "active" : ""}
+              onClick={() => setMode("judge")}
+            >
+              No-Wallet Judge Mode
             </button>
           </div>
 
@@ -123,12 +138,18 @@ export function App() {
         </div>
       </header>
 
-      {mode === "sim" && (
+      <LiveProofPanel
+        treasuryAddress={treasuryAddress}
+        mode={mode}
+        onEnterJudgeMode={() => setMode("judge")}
+        onEnterLiveMode={() => setMode("live")}
+      />
+
+      {mode === "judge" && (
         <div className="sim-notice">
-          <strong>Interactive Local Simulation Mode:</strong> Mirrors exact on-chain{" "}
-          <code>PayrollTreasury.sol</code> FHEVM ciphertext handles, ACL isolation, and silent-zero{" "}
-          <code>FHE.select</code> behavior with zero tBNB required. Switch to{" "}
-          <strong>Live BSC Testnet Wallet</strong> above to interact with BSC Testnet (chainId 97).
+          <strong>No-Wallet Judge Mode Active:</strong> Inspect live BSC Testnet receipts above and walk
+          through every Employer, Payee, AI-Agent Over-Cap, Income-Threshold Proof, Unshielding, and
+          Selective Auditor flow interactively with zero MetaMask or tBNB required.
         </div>
       )}
 
@@ -140,17 +161,17 @@ export function App() {
           Employer View
         </button>
         <button className={tab === "payee" ? "tab active" : "tab"} onClick={() => setTab("payee")}>
-          Payee View
+          Payee, Proofs &amp; Unshield
         </button>
         <button className={tab === "auditor" ? "tab active" : "tab"} onClick={() => setTab("auditor")}>
-          Auditor View
+          Auditor &amp; Verifier View
         </button>
       </nav>
 
       <main className="main-content">
         {tab === "demo" && (
           <AgentOverCapDemo
-            mode={mode}
+            mode={childMode}
             treasuryAddress={treasuryAddress}
             sim={sim}
             onSimSetCap={handleSimSetCap}
@@ -160,7 +181,7 @@ export function App() {
         )}
         {tab === "employer" && (
           <EmployerView
-            mode={mode}
+            mode={childMode}
             treasuryAddress={treasuryAddress}
             sim={sim}
             onSimSetCap={handleSimSetCap}
@@ -172,50 +193,64 @@ export function App() {
         )}
         {tab === "payee" && (
           <PayeeView
-            mode={mode}
+            mode={childMode}
             treasuryAddress={treasuryAddress}
             sim={sim}
             onSimPay={handleSimPay}
+            onSimProveIncome={handleSimProveIncome}
+            onSimUnshield={handleSimUnshield}
           />
         )}
         {tab === "auditor" && (
-          <AuditorView mode={mode} treasuryAddress={treasuryAddress} sim={sim} />
+          <AuditorView mode={childMode} treasuryAddress={treasuryAddress} sim={sim} />
         )}
       </main>
 
       <footer className="footer">
         <div className="matrix-grid">
           <div>
-            <h4>Encrypted On-Chain (euint64)</h4>
+            <h4>Encrypted On-Chain (euint64 / ebool)</h4>
             <p className="small muted">
-              Per-payee caps, period spent, payout amounts, cUSDC balances, aggregate totals.
+              Per-payee caps, period spent, lifetime earnings, payout amounts, cUSDC balances, aggregate totals, income-threshold proof booleans.
             </p>
           </div>
           <div>
             <h4>Public Metadata</h4>
             <p className="small muted">
-              Payee addresses, payout timestamps/counts, period IDs, token address, gas.
+              Payee addresses, payout counts, period IDs, token address, KMS-attested boolean receipts (when explicitly revealed).
             </p>
           </div>
           <div>
             <h4>Who Can Decrypt (ACL)</h4>
             <p className="small muted">
-              Employer (all handles), Payee (own only), Auditor (granted payees only), Public (aggregate only if KMS-revealed).
+              Employer (policy handles), Payee (own only), Auditor (granted payees only), Verifier (single income-threshold ebool only).
             </p>
           </div>
         </div>
         <div className="footer-links small muted">
           <span>
+            PayrollTreasury v2:{" "}
+            <a href={`${BSCSCAN_TESTNET_URL}/address/${treasuryAddress}`} target="_blank" rel="noreferrer">
+              {treasuryAddress}
+            </a>
+          </span>
+          <span>
+            <a href={SOURCIFY_V2_URL} target="_blank" rel="noreferrer">
+              Sourcify Verified
+            </a>
+          </span>
+          <span>
             cUSDCMock:{" "}
-            <a
-              href={`${BSCSCAN_TESTNET_URL}/address/${CUSDC_MOCK_ADDRESS}`}
-              target="_blank"
-              rel="noreferrer"
-            >
+            <a href={`${BSCSCAN_TESTNET_URL}/address/${CUSDC_MOCK_ADDRESS}`} target="_blank" rel="noreferrer">
               {CUSDC_MOCK_ADDRESS}
             </a>
           </span>
-          <span>Chain: BNB Smart Chain Testnet (97)</span>
+          <span>
+            USDCMock:{" "}
+            <a href={`${BSCSCAN_TESTNET_URL}/address/${USDC_MOCK_ADDRESS}`} target="_blank" rel="noreferrer">
+              {USDC_MOCK_ADDRESS}
+            </a>
+          </span>
         </div>
       </footer>
     </div>

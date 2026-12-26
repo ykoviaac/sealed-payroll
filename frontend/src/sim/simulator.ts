@@ -10,6 +10,7 @@ export interface SimPayee {
   spent: bigint;
   lastPaid: bigint;
   balance: bigint;
+  unshieldedUsdc: bigint;
   capHandle: Hex;
   spentHandle: Hex;
   lastPaidHandle: Hex;
@@ -30,6 +31,18 @@ export interface SimTxLog {
   silentZero?: boolean;
 }
 
+export interface SimIncomeProof {
+  id: number;
+  payeeId: string;
+  payeeLabel: string;
+  verifierLabel: string;
+  threshold: bigint;
+  passed: boolean;
+  resultHandle: Hex;
+  kmsAttested: boolean;
+  createdAt: string;
+}
+
 export interface SimState {
   periodId: number;
   employerBalance: bigint;
@@ -40,6 +53,7 @@ export interface SimState {
   revealRequested: boolean;
   revealedTotal: bigint | null;
   payees: SimPayee[];
+  incomeProofs: SimIncomeProof[];
   logs: SimTxLog[];
 }
 
@@ -61,6 +75,7 @@ export function createInitialSimState(): SimState {
       spent: 2_000_000_000n, // $2,000
       lastPaid: 2_000_000_000n,
       balance: 2_000_000_000n,
+      unshieldedUsdc: 0n,
       capHandle: nextHandle("cap:alice", 5_000_000_000n),
       spentHandle: nextHandle("spent:alice", 2_000_000_000n),
       lastPaidHandle: nextHandle("last:alice", 2_000_000_000n),
@@ -77,6 +92,7 @@ export function createInitialSimState(): SimState {
       spent: 0n,
       lastPaid: 0n,
       balance: 0n,
+      unshieldedUsdc: 0n,
       capHandle: nextHandle("cap:agent", 2_000_000_000n),
       spentHandle: nextHandle("spent:agent", 0n),
       lastPaidHandle: nextHandle("last:agent", 0n),
@@ -93,6 +109,7 @@ export function createInitialSimState(): SimState {
       spent: 1_500_000_000n, // $1,500
       lastPaid: 1_500_000_000n,
       balance: 1_500_000_000n,
+      unshieldedUsdc: 0n,
       capHandle: nextHandle("cap:bob", 3_500_000_000n),
       spentHandle: nextHandle("spent:bob", 1_500_000_000n),
       lastPaidHandle: nextHandle("last:bob", 1_500_000_000n),
@@ -113,6 +130,19 @@ export function createInitialSimState(): SimState {
     revealRequested: false,
     revealedTotal: null,
     payees,
+    incomeProofs: [
+      {
+        id: 0,
+        payeeId: "alice",
+        payeeLabel: "Alice (Lead Engineer)",
+        verifierLabel: "Landlord / Lender Auditor",
+        threshold: 1_500_000_000n,
+        passed: true,
+        resultHandle: nextHandle("income-proof:0", 1n),
+        kmsAttested: true,
+        createdAt: "Init (Pre-verified)",
+      },
+    ],
     logs: [
       {
         id: 1,
@@ -260,6 +290,90 @@ export function simRevealAggregate(state: SimState): SimState {
         encryptedHandle: state.periodTotalHandle,
         publicView: `KMS-verified aggregate period total finalized on-chain: $${(Number(state.periodTotal) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2 })}`,
         privateOutcome: "Individual salaries & caps remain 100% encrypted",
+      },
+      ...state.logs,
+    ],
+  };
+}
+
+
+export function simProveIncomeAbove(
+  state: SimState,
+  payeeId: string,
+  threshold: bigint,
+  verifierLabel: string
+): SimState {
+  const target = state.payees.find((p) => p.id === payeeId);
+  if (!target) return state;
+
+  const passed = target.spent >= threshold;
+  const resultHandle = nextHandle(`income-proof:${target.id}`, passed ? 1n : 0n);
+  const newProof: SimIncomeProof = {
+    id: state.incomeProofs.length,
+    payeeId: target.id,
+    payeeLabel: target.label,
+    verifierLabel: verifierLabel || "Landlord / Lender",
+    threshold,
+    passed,
+    resultHandle,
+    kmsAttested: true,
+    createdAt: new Date().toLocaleTimeString(),
+  };
+
+  return {
+    ...state,
+    incomeProofs: [newProof, ...state.incomeProofs],
+    logs: [
+      {
+        id: state.logs.length + 1,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: target.label,
+        action: "proveIncomeAbove(threshold, verifier)",
+        payeeLabel: target.label,
+        encryptedHandle: resultHandle,
+        publicView: `FHE.ge(lifetimeEarned, $${(Number(threshold) / 1e6).toLocaleString("en-US")}) -> ebool ${resultHandle.slice(0, 14)}...`,
+        privateOutcome: `KMS-attested boolean: ${passed ? "PASSED (TRUE)" : "BELOW THRESHOLD (FALSE)"} — exact salary never disclosed!`,
+      },
+      ...state.logs,
+    ],
+  };
+}
+
+export function simUnshieldSalary(
+  state: SimState,
+  payeeId: string,
+  amount: bigint
+): SimState {
+  const idx = state.payees.findIndex((p) => p.id === payeeId);
+  if (idx === -1) return state;
+  const target = state.payees[idx];
+  const actual = amount > 0n && amount <= target.balance ? amount : 0n;
+  const unwrapHandle = nextHandle(`unwrap:${target.id}`, actual);
+
+  const updatedPayee: SimPayee = {
+    ...target,
+    balance: target.balance - actual,
+    unshieldedUsdc: target.unshieldedUsdc + actual,
+  };
+  const payees = [...state.payees];
+  payees[idx] = updatedPayee;
+
+  return {
+    ...state,
+    payees,
+    logs: [
+      {
+        id: state.logs.length + 1,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: target.label,
+        action: "unshieldSalary(encAmount, proof, recipient) -> finalizeUnshield",
+        payeeLabel: target.label,
+        encryptedHandle: unwrapHandle,
+        publicView: `ERC-7984 unwrap request ${unwrapHandle.slice(0, 14)}... finalized via Zama KMS`,
+        privateOutcome:
+          actual > 0n
+            ? `Unshielded $${(Number(actual) / 1e6).toLocaleString("en-US", { minimumFractionDigits: 2 })} cUSDC -> plain USDCMock`
+            : "Unshield amount exceeded shielded cUSDC balance ($0.00 released)",
       },
       ...state.logs,
     ],

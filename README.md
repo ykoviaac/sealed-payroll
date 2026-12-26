@@ -5,6 +5,40 @@ Built for the **BNB Privacy Hackathon — Zama Confidential Onchain Finance Trac
 
 **Source code:** [github.com/ykoviaac/sealed-payroll](https://github.com/ykoviaac/sealed-payroll)
 
+
+## Live BSC Testnet (Chain 97) Verification & On-Chain Proof Ledger
+
+- **PayrollTreasury v2 (Active, Sourcify `exact_match`):** [`0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09`](https://testnet.bscscan.com/address/0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09) ([Sourcify Verified Source](https://repo.sourcify.dev/97/0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09))
+- **Official Zama `cUSDCMock` (ERC-7984 Wrapper):** [`0xbD875FBC6048461f703691793049Da082CeF9e78`](https://testnet.bscscan.com/address/0xbD875FBC6048461f703691793049Da082CeF9e78)
+- **Underlying `USDCMock` (ERC-20, 6 decimals):** [`0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC`](https://testnet.bscscan.com/address/0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC)
+- **Legacy PayrollTreasury v1:** [`0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a`](https://testnet.bscscan.com/address/0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a)
+- **Default App Mode:** Opens in **Live BSC Testnet Mode** (reading real contract state & KMS-verified receipts via public RPC) with a one-click **No-Wallet Judge Mode** for zero-MetaMask interactive walkthroughs.
+- **Reproducible Verification:** Run `bash scripts/verify.sh` to execute all **31 Foundry FHEVM unit/integration tests**, **4 live BSC Testnet fork tests**, the **frontend TypeScript + Vite production build**, and live RPC receipt verification of all **17 BSC Testnet transactions** into `evidence/run.json`.
+
+### Verified BSC Testnet FHEVM Execution Ledger (`evidence/onchain-proof.json`)
+
+| Step | Action | Block | Verified BscScan Tx |
+|---|---|---:|---|
+| `01_deploy_treasury_v2` | Deploy upgraded PayrollTreasury v2 (income-threshold proofs + ERC-7984 unshielding) on BSC Testnet | `150790346` | [`0xdce5ae5f...255bd143`](https://testnet.bscscan.com/tx/0xdce5ae5fe7c5be5d38bb462ff93f5c800b9481d32378cec188e9d9b3255bd143) |
+| `02_fund_employee1_gas` | Fund ephemeral Employee #1 wallet with 0.008 tBNB for on-chain FHE threshold proof & unshielding | `150790624` | [`0x27dd3685...4e1adcbc`](https://testnet.bscscan.com/tx/0x27dd368561bca498c87dc21e5ec30549a2ab5bdff5483eb66caf10744e1adcbc) |
+| `03_mint_usdc_mock` | Mint 25,000 plain USDCMock to Employer wallet | `150790634` | [`0x55b9e371...b80e11ee`](https://testnet.bscscan.com/tx/0x55b9e371e380aedce603ed32fb47e970d2df091b73ef7175cbd73c71b80e11ee) |
+| `04_approve_usdc_for_wrap` | Approve cUSDCMock wrapper to pull 25,000 USDCMock | `150790644` | [`0xc1453b95...07f5db63`](https://testnet.bscscan.com/tx/0xc1453b95e637902b2b21df2365ade4b79de0db153fa893e00a73d59c07f5db63) |
+| `05_shield_wrap_cusdc` | Shield 25,000 USDCMock into confidential ERC-7984 cUSDCMock | `150790652` | [`0x7aeb4772...621fb2db`](https://testnet.bscscan.com/tx/0x7aeb4772a6c270ef34e96f68011a8079f5c6f1e01e6d067571f279d5621fb2db) |
+| `06_set_treasury_operator` | Authorize PayrollTreasury v2 as ERC-7984 operator on Employer cUSDCMock balance | `150790662` | [`0x7720a221...a611b36b`](https://testnet.bscscan.com/tx/0x7720a221cbeb04228073b2cd0432082b52dfe5bf110ebbac1d3ce68da611b36b) |
+| `07_set_payee1_encrypted_cap` | Set encrypted per-period spending cap ($5,000 ciphertext) for Employee #1 via Zama FHE | `150790686` | [`0x3634dcda...9fd61c1f`](https://testnet.bscscan.com/tx/0x3634dcda7c56e1048140f1275aa36b6dbdbeaa1a59b022d9a7a5cce29fd61c1f) |
+| `08_set_payee2_encrypted_cap` | Set encrypted per-period spending cap ($3,000 ciphertext) for Employee #2 via Zama FHE | `150790706` | [`0xa91addbe...f0840c36`](https://testnet.bscscan.com/tx/0xa91addbe30aefd75c55ea697b9b30b66f7faccb2e0dcc3ca58a58223f0840c36) |
+| `09_pay_employee1_under_cap` | Execute confidential pay() of $3,500 encrypted cUSDC to Employee #1 (within $5,000 cap) | `150790724` | [`0x6c3c062b...f1108490`](https://testnet.bscscan.com/tx/0x6c3c062bc88d1ac49e3ff2831ede08fac6a47d032ef7e9ab86e7dc1ff1108490) |
+| `10_pay_employee1_over_cap_silent_zero` | Attempt over-cap $2,500 payout ($3,500+$2,500 > $5,000 cap): succeeds on-chain without reverting, silently transfers 0 via FHE.select | `150790743` | [`0xf6685dc8...ab51127e`](https://testnet.bscscan.com/tx/0xf6685dc8e1fde65183fc64316a2c3bc9a97400824f540c06eb67814cab51127e) |
+| `11_batch_pay_two_employees` | Execute confidential batchPay() to Employee #1 ($1,000) and Employee #2 ($1,500) in a single FHE tx | `150790761` | [`0x76a54026...18bbd09f`](https://testnet.bscscan.com/tx/0x76a54026d39fa6b743345b00957a844124b444afa2537044181b9be218bbd09f) |
+| `12_grant_auditor_selective_disclosure` | Grant Auditor read-only FHE ACL disclosure for Employee #1 only (Employee #2 remains opaque) | `150790770` | [`0x4014cffc...702bea02`](https://testnet.bscscan.com/tx/0x4014cffc206db09c108011e034c567dbfd29ac05a2fd04df153f0734702bea02) |
+| `13_prove_income_above_threshold` | Employee #1 proves encrypted lifetime earnings >= $3,000 to Auditor via FHE.ge without revealing exact $4,500 salary | `150790779` | [`0x3e512952...bd47fa60`](https://testnet.bscscan.com/tx/0x3e5129524523f2cc127ea374422ce201a5a9eebbcd6cb322406ec86fbd47fa60) |
+| `14_request_income_proof_reveal` | Employee #1 marks income-threshold boolean handle publicly decryptable for on-chain KMS attestation | `150790789` | [`0x4c6f2b0f...e93ceca1`](https://testnet.bscscan.com/tx/0x4c6f2b0fb6d800b2a4cda30bf912e65b2e1600a60e969893c8792949e93ceca1) |
+| `15_finalize_income_proof_kms` | Finalize KMS-verified boolean attestation on-chain (income >= $3,000: TRUE) without revealing exact $4,500 salary | `150791242` | [`0x0edb9cde...207e033a`](https://testnet.bscscan.com/tx/0x0edb9cde799e60005bfee106e9a4ac78349c32c6310f6d5850658869207e033a) |
+| `16_employee1_set_operator_for_unshield` | Employee #1 authorizes PayrollTreasury v2 as ERC-7984 operator for salary unshielding | `150790798` | [`0x16de50f5...6bc954bf`](https://testnet.bscscan.com/tx/0x16de50f5f892e9623ec850398c6613aa1f4ceeff255ef0d43326073b6bc954bf) |
+| `17_unshield_salary_to_usdc` | Employee #1 initiates unshieldSalary() of $1,000 shielded cUSDC back to plain USDCMock | `150790817` | [`0x9c51d1ab...eab60fb1`](https://testnet.bscscan.com/tx/0x9c51d1abc7a40fc685b47cbe28f6c9cc27eac8a0e2bbea4eb365a72aeab60fb1) |
+
+---
+
 ## Live Demo & Submission Links
 
 | Item | Link |

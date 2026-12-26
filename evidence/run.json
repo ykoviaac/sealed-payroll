@@ -1,0 +1,170 @@
+{
+  "verifiedAtUtc": "2026-12-26T20:37:11.283Z",
+  "chainId": 97,
+  "rpcUrl": "https://bsc-testnet-rpc.publicnode.com",
+  "contracts": {
+    "payrollTreasuryV2": "0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09",
+    "payrollTreasuryV2SourcifyMatch": "exact_match",
+    "payrollTreasuryV2DeployTx": "0xdce5ae5fe7c5be5d38bb462ff93f5c800b9481d32378cec188e9d9b3255bd143",
+    "payrollTreasuryV1Legacy": "0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a",
+    "cUSDCMock": "0xbD875FBC6048461f703691793049Da082CeF9e78",
+    "USDCMock": "0xF468c93b4F9c5Fc72698d0674B7C5c61ceD124DC"
+  },
+  "unitTests": {
+    "suite": "test/PayrollTreasury.t.sol",
+    "passed": 31,
+    "failed": 0
+  },
+  "forkTests": {
+    "suite": "test/PayrollTreasuryFork.t.sol",
+    "passed": 4,
+    "failed": 0
+  },
+  "frontendBuild": {
+    "status": "passed"
+  },
+  "onchainReceipts": {
+    "total": 17,
+    "verifiedCount": 17,
+    "allVerified": true,
+    "transactions": [
+      {
+        "step": "01_deploy_treasury_v2",
+        "hash": "0xdce5ae5fe7c5be5d38bb462ff93f5c800b9481d32378cec188e9d9b3255bd143",
+        "expectedBlock": 150790346,
+        "liveBlock": 150790346,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "02_fund_employee1_gas",
+        "hash": "0x27dd368561bca498c87dc21e5ec30549a2ab5bdff5483eb66caf10744e1adcbc",
+        "expectedBlock": 150790624,
+        "liveBlock": 150790624,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "03_mint_usdc_mock",
+        "hash": "0x55b9e371e380aedce603ed32fb47e970d2df091b73ef7175cbd73c71b80e11ee",
+        "expectedBlock": 150790634,
+        "liveBlock": 150790634,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "04_approve_usdc_for_wrap",
+        "hash": "0xc1453b95e637902b2b21df2365ade4b79de0db153fa893e00a73d59c07f5db63",
+        "expectedBlock": 150790644,
+        "liveBlock": 150790644,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "05_shield_wrap_cusdc",
+        "hash": "0x7aeb4772a6c270ef34e96f68011a8079f5c6f1e01e6d067571f279d5621fb2db",
+        "expectedBlock": 150790652,
+        "liveBlock": 150790652,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "06_set_treasury_operator",
+        "hash": "0x7720a221cbeb04228073b2cd0432082b52dfe5bf110ebbac1d3ce68da611b36b",
+        "expectedBlock": 150790662,
+        "liveBlock": 150790662,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "07_set_payee1_encrypted_cap",
+        "hash": "0x3634dcda7c56e1048140f1275aa36b6dbdbeaa1a59b022d9a7a5cce29fd61c1f",
+        "expectedBlock": 150790686,
+        "liveBlock": 150790686,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "08_set_payee2_encrypted_cap",
+        "hash": "0xa91addbe30aefd75c55ea697b9b30b66f7faccb2e0dcc3ca58a58223f0840c36",
+        "expectedBlock": 150790706,
+        "liveBlock": 150790706,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "09_pay_employee1_under_cap",
+        "hash": "0x6c3c062bc88d1ac49e3ff2831ede08fac6a47d032ef7e9ab86e7dc1ff1108490",
+        "expectedBlock": 150790724,
+        "liveBlock": 150790724,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "10_pay_employee1_over_cap_silent_zero",
+        "hash": "0xf6685dc8e1fde65183fc64316a2c3bc9a97400824f540c06eb67814cab51127e",
+        "expectedBlock": 150790743,
+        "liveBlock": 150790743,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "11_batch_pay_two_employees",
+        "hash": "0x76a54026d39fa6b743345b00957a844124b444afa2537044181b9be218bbd09f",
+        "expectedBlock": 150790761,
+        "liveBlock": 150790761,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "12_grant_auditor_selective_disclosure",
+        "hash": "0x4014cffc206db09c108011e034c567dbfd29ac05a2fd04df153f0734702bea02",
+        "expectedBlock": 150790770,
+        "liveBlock": 150790770,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "13_prove_income_above_threshold",
+        "hash": "0x3e5129524523f2cc127ea374422ce201a5a9eebbcd6cb322406ec86fbd47fa60",
+        "expectedBlock": 150790779,
+        "liveBlock": 150790779,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "14_request_income_proof_reveal",
+        "hash": "0x4c6f2b0fb6d800b2a4cda30bf912e65b2e1600a60e969893c8792949e93ceca1",
+        "expectedBlock": 150790789,
+        "liveBlock": 150790789,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "15_finalize_income_proof_kms",
+        "hash": "0x0edb9cde799e60005bfee106e9a4ac78349c32c6310f6d5850658869207e033a",
+        "expectedBlock": 150791242,
+        "liveBlock": 150791242,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "16_employee1_set_operator_for_unshield",
+        "hash": "0x16de50f5f892e9623ec850398c6613aa1f4ceeff255ef0d43326073b6bc954bf",
+        "expectedBlock": 150790798,
+        "liveBlock": 150790798,
+        "liveStatus": "0x1",
+        "verified": true
+      },
+      {
+        "step": "17_unshield_salary_to_usdc",
+        "hash": "0x9c51d1abc7a40fc685b47cbe28f6c9cc27eac8a0e2bbea4eb365a72aeab60fb1",
+        "expectedBlock": 150790817,
+        "liveBlock": 150790817,
+        "liveStatus": "0x1",
+        "verified": true
+      }
+    ]
+  },
+  "overallPass": true
+}
