@@ -4,18 +4,24 @@ pragma solidity ^0.8.24;
 import {FHE, ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {ZamaBscConfig} from "@fhevm/solidity/config/ZamaConfig.sol";
 import {IERC7984} from "@openzeppelin/confidential-contracts/interfaces/IERC7984.sol";
+interface IERC7984WrapperUnwrap {
+    function unwrap(address from, address to, euint64 amount) external returns (bytes32);
+    function finalizeUnwrap(bytes32 unwrapRequestId, uint64 unwrapAmountCleartext, bytes calldata decryptionProof) external;
+}
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 /**
  * @title PayrollTreasury
- * @notice Confidential Payroll & AI-Agent Payout Treasury with encrypted per-payee spending caps.
+ * @notice Confidential Payroll & AI-Agent Payout Treasury with encrypted per-payee spending caps,
+ *         encrypted income-threshold proofs, and ERC-7984 unshielding back to USDCMock.
  * @dev Built for Zama Protocol on BNB Smart Chain Testnet (chainId 97) using ERC-7984 (cUSDCMock).
  *
  *      Confidentiality Model:
- *      - ENCRYPTED: per-payee caps, period-to-date spent, last payout amount, transfer amounts,
- *        treasury/payee token balances (via ERC-7984), and aggregate period totals.
+ *      - ENCRYPTED: per-payee caps, period-to-date spent, lifetime earned, last payout amount,
+ *        transfer amounts, treasury/payee token balances (via ERC-7984), aggregate period totals,
+ *        and encrypted income-threshold proof results (ebool).
  *      - PUBLIC: payee addresses, active flags, payout counts, timestamps, period IDs, token address.
  *      - POLICY ENFORCEMENT: pay() and batchPay() evaluate `FHE.le(spent + amount, cap)` and
  *        `FHE.select(ok, amount, 0)` purely on ciphertext. Over-cap payouts silently transfer 0
@@ -57,8 +63,22 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
         bool processed;
     }
 
+    struct IncomeThresholdProof {
+        address payee;
+        address verifier;
+        uint64 threshold;
+        ebool result;
+        uint64 createdAt;
+        bool revealRequested;
+        bool verified;
+        bool attestedPassed;
+    }
+
     /// @dev Per-payee encrypted policy and public metadata.
     mapping(address => PayeePolicy) private _payees;
+
+    /// @dev Per-payee cumulative lifetime encrypted earnings through this treasury.
+    mapping(address => euint64) private _lifetimeEarned;
 
     /// @dev List of registered payee addresses for UI enumeration.
     address[] private _payeeList;
@@ -95,6 +115,15 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
     /// @dev Stored encrypted payout requests from agent payees.
     mapping(uint256 => PayoutRequest) private _requests;
 
+    /// @notice Total number of encrypted income-threshold proofs created.
+    uint256 public nextIncomeProofId;
+
+    /// @dev Stored encrypted income-threshold proofs.
+    mapping(uint256 => IncomeThresholdProof) private _incomeProofs;
+
+    /// @dev List of proof IDs created by each payee.
+    mapping(address => uint256[]) private _payeeIncomeProofs;
+
     // -------------------------------------------------------------------------
     // Errors
     // -------------------------------------------------------------------------
@@ -113,6 +142,9 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
     error PeriodAlreadyRevealed(uint64 periodId);
     error RequestNotFound(uint256 requestId);
     error RequestAlreadyProcessed(uint256 requestId);
+    error IncomeProofNotFound(uint256 proofId);
+    error IncomeProofAlreadyVerified(uint256 proofId);
+    error IncomeProofRevealNotRequested(uint256 proofId);
 
     // -------------------------------------------------------------------------
     // Events
@@ -134,6 +166,26 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
     event AggregateTotalRevealed(uint64 indexed periodId, uint64 cleartextTotal);
     event PayoutRequestSubmitted(uint256 indexed requestId, address indexed payee);
     event PayoutRequestApproved(uint256 indexed requestId, address indexed payee, address indexed approver);
+    event IncomeThresholdProofCreated(
+        uint256 indexed proofId,
+        address indexed payee,
+        address indexed verifier,
+        uint64 threshold,
+        bytes32 resultHandle
+    );
+    event IncomeProofRevealRequested(uint256 indexed proofId, bytes32 resultHandle);
+    event IncomeProofVerified(
+        uint256 indexed proofId,
+        address indexed payee,
+        uint64 threshold,
+        bool passed
+    );
+    event SalaryUnshieldRequested(
+        address indexed payee,
+        address indexed recipient,
+        bytes32 indexed unwrapRequestId
+    );
+    event SalaryUnshieldFinalized(bytes32 indexed unwrapRequestId, uint64 cleartextAmount);
 
     // -------------------------------------------------------------------------
     // Modifiers
@@ -208,6 +260,12 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
             _grantPolicyACL(payee, zeroLast);
         }
 
+        if (!FHE.isInitialized(_lifetimeEarned[payee])) {
+            euint64 zeroLife = FHE.asEuint64(0);
+            _lifetimeEarned[payee] = zeroLife;
+            _grantPolicyACL(payee, zeroLife);
+        }
+
         _grantPolicyACL(payee, capHandle);
         emit PayeeConfigured(payee, true);
     }
@@ -257,6 +315,7 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
         if (FHE.isInitialized(policy.cap)) FHE.allow(policy.cap, auditor);
         if (FHE.isInitialized(policy.spent)) FHE.allow(policy.spent, auditor);
         if (FHE.isInitialized(policy.lastPaid)) FHE.allow(policy.lastPaid, auditor);
+        if (FHE.isInitialized(_lifetimeEarned[payee])) FHE.allow(_lifetimeEarned[payee], auditor);
 
         emit AuditorGranted(payee, auditor);
     }
@@ -379,11 +438,153 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
     }
 
     // -------------------------------------------------------------------------
-    // Optional Aggregate Total Public Reveal (KMS Signature Verified)
+    // Encrypted Income-Threshold Proof (Landlord / Lender Attestation)
     // -------------------------------------------------------------------------
 
     /**
-     * @notice Marks a period's encrypted aggregate total as publicly decryptable via KMS.
+     * @notice Proves the caller's cumulative encrypted payroll earnings are >= `threshold`
+     *         without revealing their exact salary.
+     * @dev Evaluates `FHE.ge(lifetimeEarned, threshold)` purely on ciphertext. Grants ACL on the
+     *      resulting `ebool` to the caller and `verifier` (if non-zero). Optionally, the caller
+     *      may later call `requestIncomeProofReveal` + `finalizeIncomeProofReveal` to store a
+     *      KMS-verified boolean attestation on-chain.
+     * @param threshold Cleartext threshold in 6-decimal USDC units (e.g. 3000_000000 for $3,000).
+     * @param verifier Optional landlord/lender/auditor address granted private decryption access.
+     * @return proofId Sequential ID of the stored income-threshold proof.
+     */
+    function proveIncomeAbove(
+        uint64 threshold,
+        address verifier
+    ) external returns (uint256 proofId) {
+        euint64 earned = _lifetimeEarned[msg.sender];
+        if (!FHE.isInitialized(earned)) {
+            earned = FHE.asEuint64(0);
+        }
+
+        ebool passed = FHE.ge(earned, FHE.asEuint64(threshold));
+        FHE.allowThis(passed);
+        FHE.allow(passed, msg.sender);
+        if (verifier != address(0)) {
+            FHE.allow(passed, verifier);
+        }
+
+        proofId = nextIncomeProofId++;
+        _incomeProofs[proofId] = IncomeThresholdProof({
+            payee: msg.sender,
+            verifier: verifier,
+            threshold: threshold,
+            result: passed,
+            createdAt: uint64(block.timestamp),
+            revealRequested: false,
+            verified: false,
+            attestedPassed: false
+        });
+        _payeeIncomeProofs[msg.sender].push(proofId);
+
+        emit IncomeThresholdProofCreated(
+            proofId,
+            msg.sender,
+            verifier,
+            threshold,
+            ebool.unwrap(passed)
+        );
+    }
+
+    /**
+     * @notice Marks a payee's encrypted income-threshold proof boolean as publicly decryptable
+     *         so anyone can finalize a KMS-verified on-chain attestation without learning the salary.
+     */
+    function requestIncomeProofReveal(uint256 proofId) external {
+        if (proofId >= nextIncomeProofId) revert IncomeProofNotFound(proofId);
+        IncomeThresholdProof storage proof = _incomeProofs[proofId];
+        if (msg.sender != proof.payee) revert UnauthorizedCaller();
+        if (proof.verified) revert IncomeProofAlreadyVerified(proofId);
+
+        FHE.makePubliclyDecryptable(proof.result);
+        proof.revealRequested = true;
+
+        emit IncomeProofRevealRequested(proofId, ebool.unwrap(proof.result));
+    }
+
+    /**
+     * @notice Verifies the Zama KMS decryption proof for an income-threshold boolean and records
+     *         the attested true/false result on-chain.
+     */
+    function finalizeIncomeProofReveal(
+        uint256 proofId,
+        bool cleartextPassed,
+        bytes calldata decryptionProof
+    ) external {
+        if (proofId >= nextIncomeProofId) revert IncomeProofNotFound(proofId);
+        IncomeThresholdProof storage proof = _incomeProofs[proofId];
+        if (!proof.revealRequested) revert IncomeProofRevealNotRequested(proofId);
+        if (proof.verified) revert IncomeProofAlreadyVerified(proofId);
+
+        bytes32[] memory handles = new bytes32[](1);
+        handles[0] = ebool.unwrap(proof.result);
+
+        FHE.checkSignatures(handles, abi.encode(cleartextPassed), decryptionProof);
+
+        proof.verified = true;
+        proof.attestedPassed = cleartextPassed;
+
+        emit IncomeProofVerified(proofId, proof.payee, proof.threshold, cleartextPassed);
+    }
+
+    // -------------------------------------------------------------------------
+    // Unshielding Confidential cUSDC Back to Plain USDCMock
+    // -------------------------------------------------------------------------
+
+    /**
+     * @notice Initiates an ERC-7984 wrapper unwrap from shielded cUSDC back to plain USDCMock.
+     * @dev Caller must first authorize this treasury via `cUSDCMock.setOperator(address(this), until)`,
+     *      or call `cUSDCMock.unwrap` directly. Returns the `unwrapRequestId` needed for `finalizeUnshield`.
+     */
+    function unshieldSalary(
+        externalEuint64 encAmount,
+        bytes calldata inputProof,
+        address recipient
+    ) external nonReentrant returns (bytes32 unwrapRequestId) {
+        if (recipient == address(0)) revert ZeroAddress();
+        _consumeProof(inputProof);
+
+        euint64 amount = FHE.fromExternal(encAmount, inputProof);
+        FHE.allowTransient(amount, address(token));
+
+        unwrapRequestId = IERC7984WrapperUnwrap(address(token)).unwrap(
+            msg.sender,
+            recipient,
+            amount
+        );
+
+        emit SalaryUnshieldRequested(msg.sender, recipient, unwrapRequestId);
+    }
+
+    /**
+     * @notice Finalizes an ERC-7984 unwrap request with a Zama KMS decryption proof,
+     *         releasing plain USDCMock to the requested recipient.
+     */
+    function finalizeUnshield(
+        bytes32 unwrapRequestId,
+        uint64 cleartextAmount,
+        bytes calldata decryptionProof
+    ) external nonReentrant {
+        IERC7984WrapperUnwrap(address(token)).finalizeUnwrap(
+            unwrapRequestId,
+            cleartextAmount,
+            decryptionProof
+        );
+
+        emit SalaryUnshieldFinalized(unwrapRequestId, cleartextAmount);
+    }
+
+    // -------------------------------------------------------------------------
+    // Optional Aggregate Period Total Public Reveal (KMS-Verified)
+    // -------------------------------------------------------------------------
+
+    /**
+     * @notice Marks a period's encrypted aggregate total as publicly decryptable via Zama KMS.
+     * @dev Individual salaries remain completely private; only the aggregate sum handle is exposed.
      */
     function requestAggregateReveal(uint64 periodId) external onlyOwner {
         if (periodId == 0 || periodId > currentPeriodId) revert InvalidPeriod(periodId);
@@ -440,6 +641,10 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
         return (p.cap, p.spent, p.lastPaid, p.periodId, p.lastPaidAt, p.payoutCount, p.active);
     }
 
+    function getLifetimeEarned(address payee) external view returns (euint64) {
+        return _lifetimeEarned[payee];
+    }
+
     function getPeriodTotalHandle(uint64 periodId) external view returns (euint64) {
         return _periodTotals[periodId];
     }
@@ -456,6 +661,38 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
         if (requestId >= nextRequestId) revert RequestNotFound(requestId);
         PayoutRequest storage req = _requests[requestId];
         return (req.payee, req.requestedAmount, req.createdAt, req.processed);
+    }
+
+    function getIncomeProof(uint256 proofId)
+        external
+        view
+        returns (
+            address payee,
+            address verifier,
+            uint64 threshold,
+            ebool result,
+            uint64 createdAt,
+            bool revealRequested,
+            bool verified,
+            bool attestedPassed
+        )
+    {
+        if (proofId >= nextIncomeProofId) revert IncomeProofNotFound(proofId);
+        IncomeThresholdProof storage proof = _incomeProofs[proofId];
+        return (
+            proof.payee,
+            proof.verifier,
+            proof.threshold,
+            proof.result,
+            proof.createdAt,
+            proof.revealRequested,
+            proof.verified,
+            proof.attestedPassed
+        );
+    }
+
+    function getPayeeIncomeProofIds(address payee) external view returns (uint256[] memory) {
+        return _payeeIncomeProofs[payee];
     }
 
     // -------------------------------------------------------------------------
@@ -492,8 +729,15 @@ contract PayrollTreasury is ZamaBscConfig, Ownable2Step, ReentrancyGuard {
         policy.lastPaidAt = uint64(block.timestamp);
         policy.payoutCount += 1;
 
+        euint64 prevLifetime = FHE.isInitialized(_lifetimeEarned[payee])
+            ? _lifetimeEarned[payee]
+            : FHE.asEuint64(0);
+        euint64 updatedLifetime = FHE.add(prevLifetime, transferred);
+        _lifetimeEarned[payee] = updatedLifetime;
+
         _grantPolicyACL(payee, updatedSpent);
         _grantPolicyACL(payee, transferred);
+        _grantPolicyACL(payee, updatedLifetime);
 
         euint64 updatedPeriodTotal = FHE.add(_periodTotals[currentPeriodId], transferred);
         FHE.allowThis(updatedPeriodTotal);

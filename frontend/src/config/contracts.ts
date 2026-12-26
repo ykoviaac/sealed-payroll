@@ -20,8 +20,17 @@ export const ZAMA_BSC_TESTNET_HOST = {
 
 export const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
 
-/** Live PayrollTreasury on BSC Testnet (chainId 97) */
-export const DEFAULT_BSC_TESTNET_TREASURY_ADDRESS: Address = "0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a";
+/** Live BSC Testnet (chainId 97) PayrollTreasury deployment */
+/** Live BSC Testnet (chainId 97) PayrollTreasury v2 deployment (Sourcify exact_match) */
+export const DEFAULT_BSC_TESTNET_TREASURY_ADDRESS: Address =
+  "0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09";
+
+/** Legacy v1 deployment kept for historical reference */
+export const LEGACY_TREASURY_V1_ADDRESS: Address =
+  "0x5bB614C987D9e7Af63E8819710e6A2cdA0Bc854a";
+
+export const SOURCIFY_V2_URL =
+  "https://repo.sourcify.dev/97/0x9377dE4D14745B7Fed1FC5902bad2122d1Ef9A09";
 
 export function getTreasuryAddress(): Address {
   const envAddr = import.meta.env.VITE_TREASURY_ADDRESS as string | undefined;
@@ -372,5 +381,122 @@ export const PAYROLL_TREASURY_ABI = [
       { indexed: true, name: "payee", type: "address" },
       { indexed: true, name: "approver", type: "address" },
     ],
+  },
+  {
+    type: "function",
+    name: "getPayees",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address[]" }],
+  },
+  {
+    type: "function",
+    name: "getLifetimeEarned",
+    stateMutability: "view",
+    inputs: [{ name: "payee", type: "address" }],
+    outputs: [{ name: "", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "nextIncomeProofId",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "proveIncomeAbove",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "threshold", type: "uint64" },
+      { name: "verifier", type: "address" },
+    ],
+    outputs: [{ name: "proofId", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "requestIncomeProofReveal",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "proofId", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "finalizeIncomeProofReveal",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "proofId", type: "uint256" },
+      { name: "cleartextPassed", type: "bool" },
+      { name: "decryptionProof", type: "bytes" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "getIncomeProof",
+    stateMutability: "view",
+    inputs: [{ name: "proofId", type: "uint256" }],
+    outputs: [
+      { name: "payee", type: "address" },
+      { name: "verifier", type: "address" },
+      { name: "threshold", type: "uint64" },
+      { name: "result", type: "bytes32" },
+      { name: "createdAt", type: "uint64" },
+      { name: "revealRequested", type: "bool" },
+      { name: "verified", type: "bool" },
+      { name: "attestedPassed", type: "bool" },
+    ],
+  },
+  {
+    type: "function",
+    name: "unshieldSalary",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "encAmount", type: "bytes32" },
+      { name: "inputProof", type: "bytes" },
+      { name: "recipient", type: "address" },
+    ],
+    outputs: [{ name: "unwrapRequestId", type: "bytes32" }],
+  },
+  {
+    type: "function",
+    name: "finalizeUnshield",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "unwrapRequestId", type: "bytes32" },
+      { name: "cleartextAmount", type: "uint64" },
+      { name: "decryptionProof", type: "bytes" },
+    ],
+    outputs: [],
+  },
+] as const;
+
+export const USDC_MOCK_ABI = [
+  {
+    type: "function",
+    name: "balanceOf",
+    stateMutability: "view",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "approve",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "spender", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [{ name: "", type: "bool" }],
   },
 ] as const;

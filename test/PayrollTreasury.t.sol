@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {TestFhevm, EncryptedInput, TypedValue} from "@fhevm/forge/TestFhevm.sol";
-import {euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
+import {ebool, euint64, externalEuint64} from "@fhevm/solidity/lib/FHE.sol";
 import {PayrollTreasury} from "../src/PayrollTreasury.sol";
 import {MockERC7984Token} from "../src/mocks/MockERC7984Token.sol";
 
@@ -592,6 +592,176 @@ contract PayrollTreasuryTest is TestFhevm {
     // -------------------------------------------------------------------------
 
     function externalDecrypt(euint64 handle, uint256 pk) external returns (uint64) {
+        return decrypt(handle, address(treasury), pk);
+    }
+
+    // -------------------------------------------------------------------------
+    // 26-29. Encrypted Income-Threshold Proofs (Landlord / Lender Attestation)
+    // -------------------------------------------------------------------------
+
+    function test_26_IncomeThresholdProof_PassesAndRespectsACL() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 4_200 * USDC);
+
+        // PayeeA proves lifetime earnings >= $3,000 to auditor (landlord) without revealing $4,200
+        vm.prank(payeeA);
+        uint256 proofId = treasury.proveIncomeAbove(3_000 * USDC, auditor);
+        assertEq(proofId, 0);
+        assertEq(treasury.nextIncomeProofId(), 1);
+
+        (
+            address pPayee,
+            address pVerifier,
+            uint64 pThreshold,
+            ebool pResult,
+            ,
+            bool pRevealReq,
+            bool pVerified,
+            bool pAttested
+        ) = treasury.getIncomeProof(proofId);
+
+        assertEq(pPayee, payeeA);
+        assertEq(pVerifier, auditor);
+        assertEq(pThreshold, 3_000 * USDC);
+        assertFalse(pRevealReq);
+        assertFalse(pVerified);
+        assertFalse(pAttested);
+
+        // Both payeeA and granted verifier (auditor) can decrypt the boolean result (true)
+        assertTrue(decrypt(pResult, address(treasury), payeeAPk));
+        assertTrue(decrypt(pResult, address(treasury), auditorPk));
+
+        // Stranger CANNOT decrypt the proof boolean
+        vm.expectRevert();
+        this.externalDecryptBool(pResult, strangerPk);
+
+        // Auditor still CANNOT decrypt payeeA's exact lifetime salary unless separately granted auditor access
+        euint64 lifetimeHandle = treasury.getLifetimeEarned(payeeA);
+        assertEq(decrypt(lifetimeHandle, address(treasury), payeeAPk), 4_200 * USDC);
+        vm.expectRevert();
+        this.externalDecrypt(lifetimeHandle, auditorPk);
+    }
+
+    function test_27_IncomeThresholdProof_FailsBelowThresholdWithoutLeakingSalary() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 2_500 * USDC);
+
+        vm.prank(payeeA);
+        uint256 proofId = treasury.proveIncomeAbove(3_000 * USDC, auditor);
+
+        (, , , ebool pResult, , , ,) = treasury.getIncomeProof(proofId);
+        assertFalse(decrypt(pResult, address(treasury), payeeAPk));
+        assertFalse(decrypt(pResult, address(treasury), auditorPk));
+    }
+
+    function test_28_IncomeThresholdProof_PublicKMSReveal_ValidAndTampered() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 5_000 * USDC);
+
+        vm.prank(payeeA);
+        uint256 proofId = treasury.proveIncomeAbove(4_000 * USDC, address(0));
+
+        vm.prank(payeeA);
+        treasury.requestIncomeProofReveal(proofId);
+
+        (, , , ebool pResult, , bool revealReq, ,) = treasury.getIncomeProof(proofId);
+        assertTrue(revealReq);
+
+        (bool clearPassed, bytes memory decryptionProof) = decryptPublicWithSignatures(pResult);
+        assertTrue(clearPassed);
+
+        // Tampered cleartext boolean must revert
+        vm.expectRevert();
+        treasury.finalizeIncomeProofReveal(proofId, false, decryptionProof);
+
+        // Valid KMS proof finalizes on-chain attestation
+        vm.prank(stranger);
+        treasury.finalizeIncomeProofReveal(proofId, clearPassed, decryptionProof);
+
+        (, , , , , , bool verified, bool attestedPassed) = treasury.getIncomeProof(proofId);
+        assertTrue(verified);
+        assertTrue(attestedPassed);
+    }
+
+    function test_29_IncomeThresholdProof_UnauthorizedRevealOrDoubleVerifyReverts() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 3_500 * USDC);
+
+        vm.prank(payeeA);
+        uint256 proofId = treasury.proveIncomeAbove(3_000 * USDC, auditor);
+
+        // Non-payee cannot request public reveal
+        vm.prank(stranger);
+        vm.expectRevert(PayrollTreasury.UnauthorizedCaller.selector);
+        treasury.requestIncomeProofReveal(proofId);
+
+        // Finalize before reveal request reverts
+        vm.expectRevert(abi.encodeWithSelector(PayrollTreasury.IncomeProofRevealNotRequested.selector, proofId));
+        treasury.finalizeIncomeProofReveal(proofId, true, hex"1234");
+
+        vm.prank(payeeA);
+        treasury.requestIncomeProofReveal(proofId);
+
+        (, , , ebool pResult, , , ,) = treasury.getIncomeProof(proofId);
+        (bool clearPassed, bytes memory decryptionProof) = decryptPublicWithSignatures(pResult);
+        treasury.finalizeIncomeProofReveal(proofId, clearPassed, decryptionProof);
+
+        // Double verify reverts
+        vm.expectRevert(abi.encodeWithSelector(PayrollTreasury.IncomeProofAlreadyVerified.selector, proofId));
+        treasury.finalizeIncomeProofReveal(proofId, clearPassed, decryptionProof);
+    }
+
+    // -------------------------------------------------------------------------
+    // 30-31. Unshielding Confidential cUSDC Back to Plain USDCMock
+    // -------------------------------------------------------------------------
+
+    function test_30_UnshieldSalary_FullERC7984ToUSDCMockLoop() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 3_000 * USDC);
+
+        assertEq(token.mockUsdc().balanceOf(payeeA), 0);
+        assertEq(_balanceOf(payeeA, payeeAPk), 3_000 * USDC);
+
+        // PayeeA authorizes PayrollTreasury as ERC-7984 operator to initiate unshield
+        vm.prank(payeeA);
+        token.setOperator(address(treasury), uint48(block.timestamp + 1 days));
+
+        (externalEuint64 encUnwrap, bytes memory unwrapProof) = encryptUint64(1_250 * USDC, address(treasury), payeeA);
+        vm.prank(payeeA);
+        bytes32 unwrapReqId = treasury.unshieldSalary(encUnwrap, unwrapProof, payeeA);
+
+        // Shielded cUSDC balance decreases immediately; plain USDCMock released on finalizeUnshield
+        assertEq(_balanceOf(payeeA, payeeAPk), 1_750 * USDC);
+
+        euint64 unwrapHandle = token.unwrapAmount(unwrapReqId);
+        (uint64 clearUnwrap, bytes memory decryptionProof) = decryptPublicWithSignatures(unwrapHandle);
+        assertEq(clearUnwrap, 1_250 * USDC);
+
+        vm.prank(stranger);
+        treasury.finalizeUnshield(unwrapReqId, clearUnwrap, decryptionProof);
+
+        assertEq(token.mockUsdc().balanceOf(payeeA), 1_250 * USDC);
+    }
+
+    function test_31_UnshieldSalary_TamperedKMSProofReverts() public {
+        _setCap(payeeA, 10_000 * USDC);
+        _payAs(employer, payeeA, 2_000 * USDC);
+
+        vm.prank(payeeA);
+        token.setOperator(address(treasury), uint48(block.timestamp + 1 days));
+
+        (externalEuint64 encUnwrap, bytes memory unwrapProof) = encryptUint64(500 * USDC, address(treasury), payeeA);
+        vm.prank(payeeA);
+        bytes32 unwrapReqId = treasury.unshieldSalary(encUnwrap, unwrapProof, payeeA);
+
+        euint64 unwrapHandle = token.unwrapAmount(unwrapReqId);
+        (uint64 clearUnwrap, bytes memory decryptionProof) = decryptPublicWithSignatures(unwrapHandle);
+
+        vm.expectRevert();
+        treasury.finalizeUnshield(unwrapReqId, clearUnwrap + 1, decryptionProof);
+    }
+
+    function externalDecryptBool(ebool handle, uint256 pk) external returns (bool) {
         return decrypt(handle, address(treasury), pk);
     }
 }
